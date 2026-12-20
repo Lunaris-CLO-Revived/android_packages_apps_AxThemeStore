@@ -18,6 +18,7 @@ package com.android.axion.axthemestore.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.hardware.fingerprint.FingerprintManager
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.Log
@@ -100,6 +101,22 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         loadSearchHistory()
     }
     
+    /** UDFPS themes have no effect without an under-display fingerprint sensor. */
+    private val hasUdfps by lazy {
+        runCatching {
+            getApplication<Application>().getSystemService(FingerprintManager::class.java)
+                ?.sensorPropertiesInternal
+                ?.any { it.isAnyUdfpsType } == true
+        }.onFailure { Log.w(TAG, "Failed to query fingerprint sensors", it) }.getOrDefault(true)
+    }
+
+    private fun isSupported(theme: Theme): Boolean = !theme.isUdfps || hasUdfps
+
+    private fun categoryDisplayName(category: String): String =
+        category.split('_').joinToString(" ") { part ->
+            if (part == "udfps") "UDFPS" else part.replaceFirstChar { it.uppercase() }
+        }
+
     private fun refreshComponentStates() {
         val categoryThemes = themeEngineProxy.getCategoryThemes()
         _categoryThemes.value = categoryThemes
@@ -118,8 +135,9 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                         .toSet()
                     
                     val thirdPartyThemes = repository.getInstalledThirdPartyThemes(storePackages)
+                        .filter(::isSupported)
                     
-                    val allThemes = response.themes + thirdPartyThemes
+                    val allThemes = response.themes.filter(::isSupported) + thirdPartyThemes
                     
                     val baseCategories = response.categories
 
@@ -130,9 +148,7 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                         .map { cat ->
                             ThemeCategory(
                                 id = cat,
-                                name = cat.replace('_', ' ')
-                                    .split(' ')
-                                    .joinToString(" ") { it.replaceFirstChar { c -> c.uppercase() } },
+                                name = categoryDisplayName(cat),
                                 icon = "palette"
                             )
                         }
@@ -159,6 +175,7 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                     Log.e(TAG, "Failed to load themes, entering offline mode", error)
 
                     val thirdPartyThemes = repository.getInstalledThirdPartyThemes(emptySet())
+                        .filter(::isSupported)
 
                     val offlineCategories = thirdPartyThemes
                         .map { it.category }
@@ -166,11 +183,7 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                         .map { cat ->
                             ThemeCategory(
                                 id = cat,
-                                name = cat.replace('_', ' ')
-                                    .split(' ')
-                                    .joinToString(" ") { part ->
-                                        part.replaceFirstChar { c -> c.uppercase() }
-                                    },
+                                name = categoryDisplayName(cat),
                                 icon = "palette"
                             )
                         }
@@ -320,10 +333,22 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                     it + (theme.id to ThemeInstallState.Downloading(progress, overlay.componentId)) 
                 }
                 
-                val file = downloadOverlay(theme.id, overlay)
+                var lastPercent = 0
+                val file = downloadOverlay(theme.id, overlay) { fraction ->
+                    val percent = (fraction * 100).toInt()
+                    if (percent > lastPercent) {
+                        lastPercent = percent
+                        _themeStates.update {
+                            it + (theme.id to ThemeInstallState.Downloading(
+                                (index + fraction) / overlaysToDownload.size,
+                                overlay.componentId,
+                            ))
+                        }
+                    }
+                }
                 if (file == null) {
                     _themeStates.update { 
-                        it + (theme.id to ThemeInstallState.Error("Failed to download ${overlay.componentId}")) 
+                        it + (theme.id to ThemeInstallState.Error("Failed to download ${theme.name}")) 
                     }
                     return@launch
                 }
@@ -370,7 +395,7 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
                 val installSuccess = installOverlay(overlay.packageName, apkFile)
                 if (!installSuccess) {
                      _themeStates.update { 
-                        it + (theme.id to ThemeInstallState.Error("Failed to install ${overlay.componentId}")) 
+                        it + (theme.id to ThemeInstallState.Error("Failed to install ${theme.name}")) 
                     }
                     return@launch
                 }
@@ -446,7 +471,11 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         return targetOrder.filter { it in targets }
     }
 
-    private suspend fun downloadOverlay(themeId: String, overlay: ThemeOverlay): java.io.File? {
+    private suspend fun downloadOverlay(
+        themeId: String,
+        overlay: ThemeOverlay,
+        onProgress: (Float) -> Unit,
+    ): java.io.File? {
         var resultFile: java.io.File? = null
         
         downloadManager.downloadTheme(
@@ -456,6 +485,9 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
             when (state) {
                 is ThemeDownloadManager.DownloadState.Success -> {
                     resultFile = state.file
+                }
+                is ThemeDownloadManager.DownloadState.Progress -> {
+                    onProgress(state.progressPercent.coerceIn(0f, 1f))
                 }
                 is ThemeDownloadManager.DownloadState.Error -> {
                     Log.e(TAG, "Download failed for ${overlay.componentId}", state.exception)
