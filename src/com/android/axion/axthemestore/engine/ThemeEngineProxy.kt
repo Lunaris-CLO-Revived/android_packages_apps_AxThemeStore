@@ -334,6 +334,7 @@ class ThemeEngineProxy(private val context: Context) {
                 try {
                     om.setEnabledExclusiveInCategory(packageName, UserHandle.SYSTEM)
                     Log.d(TAG, "enabled overlay: $packageName")
+                    notifyThemeChanged()
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to enable overlay: $packageName", e)
                 }
