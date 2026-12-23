@@ -45,6 +45,7 @@ class ThemeEngineProxy(private val context: Context) {
             "android.theme.customization.back_gesture",
             "android.theme.customization.charging_animation",
             "android.theme.customization.battery_style",
+            "android.theme.customization.udfps_icon",
         )
 
         object Category {

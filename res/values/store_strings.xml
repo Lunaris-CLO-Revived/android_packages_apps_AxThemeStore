@@ -42,6 +42,7 @@
     <string name="navbar_preview_unavailable">Preview unavailable</string>
     <string name="navbar_load_failed">Couldn’t load navbar styles. Try again.</string>
     <string name="navbar_apply_failed">Couldn’t apply this navbar style. Try again.</string>
+    <string name="udfps_custom_icon_override_toast">A custom UDFPS icon is already set in Singularity. Reset it to default before applying one from Theme Store.</string>
     <plurals name="theme_count">
         <item quantity="one">%d theme</item>
         <item quantity="other">%d themes</item>

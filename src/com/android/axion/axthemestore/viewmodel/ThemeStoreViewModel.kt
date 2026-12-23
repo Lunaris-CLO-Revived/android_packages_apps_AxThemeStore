@@ -18,9 +18,13 @@ package com.android.axion.axthemestore.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Log
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.android.axion.axthemestore.R
 import com.android.axion.axthemestore.data.model.IconPack
 import com.android.axion.axthemestore.data.model.Theme
 import com.android.axion.axthemestore.data.model.ThemeCategory
@@ -40,7 +44,26 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
         private const val PREFS_NAME = "theme_store_prefs"
         private const val KEY_SEARCH_HISTORY = "search_history"
         private const val MAX_SEARCH_HISTORY = 10
+        private const val THEME_UDFPS_CATEGORY = "android.theme.customization.udfps_icon"
     }
+
+    private fun isCustomUdfpsIconActiveInSettings(): Boolean {
+        val resolver = getApplication<Application>().contentResolver
+        val iconIndex = Settings.System.getIntForUser(
+            resolver, "udfps_icon", 0, UserHandle.USER_CURRENT
+        )
+        val iconType = Settings.System.getIntForUser(
+            resolver, "udfps_icon_type", 0, UserHandle.USER_CURRENT
+        )
+        return iconIndex != 0 || iconType != 0
+    }
+
+    private fun isUdfpsTheme(theme: Theme): Boolean =
+        theme.overlays.any { overlay ->
+            overlay.componentId == THEME_UDFPS_CATEGORY ||
+                overlay.targets.contains(THEME_UDFPS_CATEGORY) ||
+                overlay.packageName.startsWith("$THEME_UDFPS_CATEGORY.")
+        }
     
     private val repository = ThemeRepository(application)
     private val downloadManager = ThemeDownloadManager(application)
@@ -505,6 +528,15 @@ class ThemeStoreViewModel(application: Application) : AndroidViewModel(applicati
             _themeStates.update { 
                 it + (theme.id to ThemeInstallState.Error("No overlays available")) 
             }
+            return
+        }
+
+        if (isUdfpsTheme(theme) && isCustomUdfpsIconActiveInSettings()) {
+            Toast.makeText(
+                getApplication(),
+                R.string.udfps_custom_icon_override_toast,
+                Toast.LENGTH_LONG
+            ).show()
             return
         }
         
